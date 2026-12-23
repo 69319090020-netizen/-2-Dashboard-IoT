@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IoT Smart Control Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .card-on {
+      border-color: #10b981;
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.25);
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans p-4 md:p-8">
+
+  <div class="max-w-5xl mx-auto">
+    <!-- Header Bar -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8 pb-4 border-b border-slate-800">
+      <div>
+        <h1 class="text-2xl md:text-3xl font-bold tracking-tight text-white">
+          IoT Smart Control Dashboard
+        </h1>
+        <p class="text-sm text-slate-400 mt-1">ระบบควบคุม 4 Output แบบ Real-time ผ่าน Firebase</p>
+      </div>
+      <div id="device-status" class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 w-fit">
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span id="device-status-text">ESP32_01 Online</span>
+      </div>
+    </header>
+
+    <!-- 2x2 Grid Cards (4 Outputs) -->
+    <section id="outputs-grid" class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-8">
+      <div class="col-span-full text-center text-slate-400 py-8">กำลังโหลดข้อมูลจาก Firebase...</div>
+    </section>
+
+    <!-- Activity Logs Table -->
+    <section class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 md:p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-semibold text-white">Activity Logs</h2>
+        <span class="text-xs text-slate-400">แสดงประวัติล่าสุด 10 รายการ</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-slate-800 text-slate-400 text-sm">
+              <th class="py-3 px-4 font-medium">Output</th>
+              <th class="py-3 px-4 font-medium">Action</th>
+              <th class="py-3 px-4 font-medium">GPIO</th>
+              <th class="py-3 px-4 font-medium">Timestamp</th>
+            </tr>
+          </thead>
+          <tbody id="logs-tbody" class="text-sm divide-y divide-slate-800/70">
+            <tr>
+              <td colspan="4" class="py-6 text-center text-slate-500">ยังไม่มีประวัติการทำงาน</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- Firebase SDK (Modular v10 via CDN) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, onValue, update, push, query, limitToLast } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    // ค่า Firebase Config ของโปรเจกต์ iot-smart-control-4ch
+    const firebaseConfig = {
+      apiKey: "AIzaSyAJ21NbYq9Q2pz2m4cGaIMFhN90BlGyPok",
+      authDomain: "iot-smart-control-4ch.firebaseapp.com",
+      databaseURL: "https://iot-smart-control-4ch-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "iot-smart-control-4ch",
+      storageBucket: "iot-smart-control-4ch.firebasestorage.app",
+      messagingSenderId: "454823517963",
+      appId: "1:454823517963:web:71bdb79fa4dc2ca262cc0e"
+    };
+
+    // เริ่มต้นใช้งาน Firebase
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    const outputsGrid = document.getElementById("outputs-grid");
+    const logsTbody = document.getElementById("logs-tbody");
+    const deviceStatusBadge = document.getElementById("device-status");
+    const deviceStatusText = document.getElementById("device-status-text");
+
+    // 1. ฟังสถานะออนไลน์ของบอร์ด ESP32_01
+    const deviceRef = ref(db, "devices/ESP32_01");
+    onValue(deviceRef, (snapshot) => {
+      const device = snapshot.val();
+      if (!device) return;
+      if (device.is_online) {
+        deviceStatusBadge.className = "inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 w-fit";
+        deviceStatusText.textContent = "ESP32_01 Online";
+      } else {
+        deviceStatusBadge.className = "inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-medium bg-rose-500/10 text-rose-400 border border-rose-500/30 w-fit";
+        deviceStatusText.textContent = "ESP32_01 Offline";
+      }
+    });
+
+    // 2. ฟังสถานะ Output ทั้ง 4 ช่องแบบ Real-time
+    const outputsRef = ref(db, "outputs");
+    let currentOutputs = {};
+
+    onValue(outputsRef, (snapshot) => {
+      const data = snapshot.val();
+      if (!data) {
+        outputsGrid.innerHTML = `<div class="col-span-full text-center text-amber-400 py-8">ไม่พบข้อมูล /outputs ในฐานข้อมูล</div>`;
+        return;
+      }
+
+      currentOutputs = data;
+      outputsGrid.innerHTML = "";
+
+      Object.keys(data).sort().forEach((key, index) => {
+        const item = data[key];
+        const isOn = Boolean(item.status);
+
+        const card = document.createElement("div");
+        card.className = `bg-slate-900 border rounded-2xl p-6 transition-all duration-300 flex items-center justify-between ${
+          isOn ? "card-on border-emerald-500" : "border-slate-800"
+        }`;
+
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center gap-2 mb-1">
+              <span class="text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                GPIO ${item.pin ?? "-"}
+              </span>
+              <span class="text-xs font-medium ${isOn ? "text-emerald-400" : "text-slate-500"}">
+                ${isOn ? "● ON" : "○ OFF"}
+              </span>
+            </div>
+            <h3 class="text-lg font-semibold text-white mt-2">
+              Output ${index + 1} - ${item.name || key}
+            </h3>
+          </div>
+
+          <button
+            data-key="${key}"
+            data-status="${isOn}"
+            data-name="${item.name || key}"
+            data-pin="${item.pin ?? "-"}"
+            class="toggle-btn relative inline-flex h-8 w-16 items-center rounded-full transition-colors focus:outline-none ${
+              isOn ? "bg-emerald-500" : "bg-slate-700"
+            }"
+            aria-label="Toggle ${item.name}"
+          >
+            <span
+              class="inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${
+                isOn ? "translate-x-9" : "translate-x-1"
+              }"
+            ></span>
+          </button>
+        `;
+
+        outputsGrid.appendChild(card);
+      });
+
+      document.querySelectorAll(".toggle-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const key = btn.dataset.key;
+          const oldStatus = btn.dataset.status === "true";
+          const newStatus = !oldStatus;
+          const name = btn.dataset.name;
+          const pin = btn.dataset.pin;
+
+          toggleOutput(key, name, pin, newStatus);
+        });
+      });
+    });
+
+    // ฟังก์ชันอัปเดตสถานะลง Firebase และบันทึก Log
+    async function toggleOutput(key, name, pin, newStatus) {
+      const timestamp = new Date().toLocaleString("th-TH", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+      });
+
+      try {
+        await update(ref(db, `outputs/${key}`), {
+          status: newStatus
+        });
+
+        await push(ref(db, "activity_logs"), {
+          output_id: key,
+          output_name: name,
+          pin: pin,
+          action: newStatus ? "ON" : "OFF",
+          timestamp: timestamp
+        });
+      } catch (err) {
+        console.error("Error updating Firebase:", err);
+        alert("ไม่สามารถอัปเดตข้อมูลได้ กรุณาตรวจสอบ Security Rules ใน Firebase");
+      }
+    }
+
+    // 3. ดึงประวัติการทำงานล่าสุด 10 รายการ
+    const logsQuery = query(ref(db, "activity_logs"), limitToLast(10));
+    onValue(logsQuery, (snapshot) => {
+      const logsData = snapshot.val();
+      if (!logsData) return;
+
+      const entries = Object.values(logsData).reverse();
+      logsTbody.innerHTML = entries
+        .map((log) => {
+          const isOn = log.action === "ON";
+          const outputLabel = log.output_name || currentOutputs[log.output_id]?.name || log.output_id;
+          const pinLabel = log.pin || currentOutputs[log.output_id]?.pin || "-";
+          return `
+            <tr class="hover:bg-slate-800/40 transition-colors">
+              <td class="py-3 px-4 text-slate-200">${outputLabel}</td>
+              <td class="py-3 px-4">
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                  isOn ? "bg-emerald-500/15 text-emerald-400" : "bg-slate-700 text-slate-300"
+                }">
+                  ${log.action}
+                </span>
+              </td>
+              <td class="py-3 px-4 text-slate-400">GPIO ${pinLabel}</td>
+              <td class="py-3 px-4 text-slate-400">${log.timestamp || "-"}</td>
+            </tr>
+          `;
+        })
+        .join("");
+    });
+  </script>
+</body>
+</html>

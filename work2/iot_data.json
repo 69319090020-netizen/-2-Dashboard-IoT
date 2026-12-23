@@ -1,0 +1,16 @@
+{
+  "devices": {
+    "ESP32_01": {
+      "device_name": "กล่องควบคุมไฟชั้น 1",
+      "is_online": true,
+      "last_seen": "2026-12-23T11:34:00"
+    }
+  },
+  "outputs": {
+    "output_1": { "name": "ไฟหน้าบ้าน", "pin": 23, "status": false },
+    "output_2": { "name": "พัดลม", "pin": 22, "status": false },
+    "output_3": { "name": "ปั๊มน้ำ", "pin": 21, "status": false },
+    "output_4": { "name": "ไฟห้องนั่งเล่น", "pin": 19, "status": false }
+  },
+  "activity_logs": {}
+}
